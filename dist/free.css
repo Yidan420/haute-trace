@@ -68,3 +68,16 @@ body:not(.free) :is(#where,#mini,#prompts),.free #stats,.on-lift :is(#speedomete
   #prompts{bottom:94px}
   #where b{font-size:17px}
 }
+
+/* Keyboard shortcuts on buttons, only where there is a keyboard. */
+.keys-line{display:none}
+@media (hover:hover) and (pointer:fine) and (min-width:861px){
+  [data-hotkey]::after{content:attr(data-hotkey);display:inline-block;font:800 12px/1 Barlow,sans-serif;letter-spacing:0;text-transform:none;color:var(--ink);background:#dcebf0;border-radius:4px;padding:3px 6px;margin-left:10px;box-shadow:0 2px #b1cdda;vertical-align:middle;transform:skewX(0)}
+  .trail-row[data-hotkey]::after{order:-1;margin:0 12px 0 0}
+  .keys-line{display:block;margin:10px 0 0;text-align:center;font:600 13px Barlow,sans-serif;color:#425870;text-shadow:0 1px 4px white}
+  .keys-line kbd{font-size:11px;padding:2px 5px;min-width:0;margin-left:3px}
+}
+#coach{pointer-events:auto;position:absolute;left:50%;top:calc(max(var(--pad),env(safe-area-inset-top)) + 64px);translate:-50% 0;display:flex;gap:10px;align-items:baseline;max-width:min(560px,80vw);padding:9px 16px 10px;color:var(--paper);background:#082649e8;border-left:4px solid #ffc542;border-radius:5px;font:600 15px/1.35 Barlow,sans-serif;text-align:left;animation:coach .35s ease-out}
+#coach b{font:400 15px var(--d);color:#ffc542;letter-spacing:.06em;text-transform:uppercase}
+@keyframes coach{from{opacity:0;translate:-50% -8px}}
+@media(max-width:600px){#coach{top:calc(max(15px,env(safe-area-inset-top)) + 232px);font-size:13px;max-width:88vw}}

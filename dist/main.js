@@ -1,5 +1,6 @@
 import { moves, padDirection, readControls } from './freestyle.js';
 import { FreeRide, loadResort, resorts, liftName } from './resort.js';
+import { liftKind } from './lifts.js';
 import { mountAtlas, drawRadar, colors } from './atlas.js';
 import { makeCourse, Run, trails } from './course.js';
 import { trailMap } from './map.js';
@@ -77,12 +78,14 @@ function modal(title,html,close,wide=false) {
   panel.classList.toggle('wide',wide);
   if(!panel.open) panel.showModal();
   panel.scrollTop=0;
+  // Open on the main action so Enter does the obvious thing.
+  ($('content').querySelector('.action')||$('content').querySelector('input'))?.focus({preventScroll:true});
 }
 function dismiss() { panel.close(); }
 $('dismiss').onclick=()=>back();
 panel.oncancel=e=>{e.preventDefault();back();};
 panel.onclick=e=>{if(e.target===panel) back();};
-const action = (id,name) => '<button class="slant action" id="'+id+'">'+name+'</button>';
+const action = (id,name,key) => '<button class="slant action" id="'+id+'"'+(key?' data-hotkey="'+key+'"':'')+'>'+name+'</button>';
 const row = (label,value)=>'<div class="record">'+label+'<b>'+value+'</b></div>';
 
 function selectTrail(i=index) {
@@ -150,6 +153,66 @@ function rideLift(){
 }
 
 let radarTime=-1;
+// The hint bar shows the few keys that matter right now.
+const k=(...keys)=>keys.map(x=>'<kbd>'+x+'</kbd>').join('');
+let hintHtml='';
+function hints(standing,available){
+  const html=run.crash?k('R')+' Back to the piste':
+    available?k('E')+' Ride the lift'+k('←','→')+' Carve':
+    standing?k('↑')+' Push off'+k('←','→')+' Turn'+k('M')+' Map':
+    !run.piste?k('←','→')+' Carve'+k('Space')+' Jump'+k('R')+' Back to piste':
+    k('←','→')+' Carve'+k('↓')+' Brake'+k('Space')+' Jump'+k('Esc')+' Menu';
+  if(html!==hintHtml){hintHtml=html;$('hints').innerHTML=html;}
+  $('hints').style.opacity=run.time<45||standing||available||!run.piste?1:.7;
+}
+
+// First rides: short tips, one at a time, each shown once (Show the tips again resets them).
+const touchUI=()=>matchMedia('(max-width:860px),(pointer:coarse)').matches;
+const tips=[
+  {id:'push',when:()=>!run.speed&&!run.ride&&run.time>1.5,keys:'Press ↑ to push off. Hold it to keep going over flat ground.',touch:'Tap Push to get going. Hold it over flat ground.'},
+  {id:'carve',when:()=>run.speed>8&&run.time>4,keys:'← → to turn. Gentle turns carve and keep your speed, hard ones skid and slow you down.',touch:'Hold ‹ › to turn. Gentle turns carve, hard ones skid and slow you down.'},
+  {id:'brake',when:()=>run.speed>24,keys:'Going fast? Hold ↓ to brake.',touch:'Going fast? Hold Brake.'},
+  {id:'lift',when:()=>!!run.station&&!run.ride,keys:'You are at a lift. Press E to ride it to the top.',touch:'You are at a lift. Tap Ride to go up.'},
+  {id:'powder',when:()=>!run.piste&&run.speed>4&&run.time>6,keys:'Off piste the powder is deep and slow. R takes you back to the nearest piste.',touch:'Off piste the powder is deep and slow. Steer back to a marked piste.'},
+  {id:'jump',when:()=>run.time>35&&run.piste,keys:'Hold Space to charge a jump, then Z or X with an arrow for a trick.',touch:'Hold Jump to charge, then drag Trick or Grab for a trick.'},
+  {id:'map',when:()=>run.time>60,keys:'M opens the mountain map. Pick any lift or piste to go there.',touch:'Tap the map to go to any lift or piste.'},
+  {id:'friends',when:()=>run.time>90&&crew.status==='offline',keys:'Press F to ride with friends, then J to race them.',touch:'Pause, then Ride with friends to invite people.'},
+  {id:'venue',when:()=>venueNear(),text:()=>{const v=venueNear();return v.name+' is a real '+(v.kind==='party'?'après-ski bar':'mountain restaurant')+' in '+course.name+'.';}},
+];
+let tipUntil=0,tipNext=0,venueCheck=0,venueSeen=null;
+function venueNear(){
+  if(run.time>=venueCheck){
+    venueCheck=run.time+1;
+    venueSeen=course.venues?.find(v=>Math.hypot((v.terrace??v).x-run.x,(v.terrace??v).z-run.z)<70)||null;
+  }
+  return venueSeen;
+}
+function coach(){
+  const box=$('coach'), now=clock();
+  if(now<tipUntil)return;
+  box.hidden=true;
+  if(now<tipNext||state!=='riding'||race?.joined)return;
+  const seen=prefs.tips||=[];
+  const tip=tips.find(t=>!seen.includes(t.id)&&t.when());
+  if(!tip)return;
+  seen.push(tip.id);save();
+  $('coach-text').textContent=tip.text?tip.text():touchUI()?tip.touch:tip.keys;
+  box.hidden=false;
+  tipUntil=now+7;tipNext=now+13;
+}
+$('coach').onclick=()=>{tipUntil=0;$('coach').hidden=true;};
+
+// A new personal top speed is announced once you slow down from it.
+let towersPassed=0, fastest=0;
+function topSpeed(){
+  const kmh=run.speed*3.6, best=Math.max(prefs.topSpeed||60,fastest);
+  if(!run.ride&&kmh>best+1)fastest=kmh;
+  else if(fastest&&kmh<fastest-12){
+    prefs.topSpeed=Math.round(fastest);save();fastest=0;
+    signal('trick','Top speed '+prefs.topSpeed+' km/h','Your fastest yet');
+  }
+}
+
 function freeHud(){
   const {piste,station,ride,altitude}=run;
   const lift=ride?.lift||station;
@@ -159,14 +222,26 @@ function freeHud(){
   $('location').textContent=name;
   $('where').style.borderColor=ride?'#ffbf30':colors[piste?.level]||'#f5f5f5';
   $('elevation').textContent=Math.round(altitude)+' m';
-  $('area').textContent=course.name+(ride?' · '+Math.floor(ride.t*100)+'%':'');
+  if(ride){
+    // What you are riding, from the real lift data, and how long to the top.
+    const kind=liftKind(ride.lift);
+    $('area').textContent=kind.code+(kind.seats&&!kind.cabin?' · '+kind.seats+' seats':'')+' · '+Math.ceil((1-ride.t)*ride.seconds)+' s to the top';
+    const passed=ride.lift.towers?.filter(t=>t<ride.t).length||0;
+    if(passed>towersPassed&&!ride.lift.underground)audio.play('tower');
+    towersPassed=passed;
+  }else{
+    $('area').textContent=course.name;
+    towersPassed=0;
+  }
+  topSpeed();
   $('progress').hidden=!ride;
   if(ride)$('distance').style.width=ride.t*100+'%';
   $('board-lift').hidden=!available;
   if(available)$('board-label').textContent=ride?'Skip to top':'Ride '+liftName(course,lift);
   $('push').hidden=!standing;
   $('combo').textContent=run.score?fmt(run.score)+' PTS':'';
-  $('hints').style.opacity=available?0:standing||run.time<10?1:0;
+  hints(standing,available);
+  coach();
   touch[3].textContent=standing?'Push':'Tuck';
   document.body.classList.toggle('on-lift',!!ride);
   if(run.time>=radarTime){
@@ -256,7 +331,7 @@ function leaveRace(){
 }
 function raceMenu(){
   const options=finishOptions(course,run.x,run.z,run.altitude);
-  const list=options.map((o,i)=>'<button class="trail-row" data-finish="'+i+'"><span><b></b><small>'+
+  const list=options.map((o,i)=>'<button class="trail-row" data-finish="'+i+'" data-hotkey="'+(i+1)+'"><span><b></b><small>'+
     Math.round(o.drop)+' m drop</small></span><span>'+(o.distance/1000).toFixed(1)+' km</span></button>').join('');
   modal('Race friends','<p>Pick a lift base below you as the finish. Everyone in your room gets '+COUNTDOWN+' seconds to join, then you all start together from here. Any line counts.</p>'+
     (options.length?'<div class="trail-list">'+list+'</div>':'<p class="caption">No lift base below you within 3.5 km. Ride a lift up first.</p>')+
@@ -276,8 +351,8 @@ function showResults(refresh=false){
   const close=()=>{resultsOpen=false;resume();};
   const rematch=race.finished!==null||race.done()||race.withdrawn;
   modal('Race to '+race.name.replace(/[<&>]/g,''),'<div id="race-results"></div>'+
-    (rematch?action('rematch','Rematch'):action('race-close','Keep riding'))+
-    '<div class="actions">'+(rematch?'<button id="race-new" class="secondary">New race</button>':'')+
+    (rematch?action('rematch','Rematch','R'):action('race-close','Keep riding'))+
+    '<div class="actions">'+(rematch?'<button id="race-new" class="secondary" data-hotkey="N">New race</button>':'')+
     '<button id="race-leave" class="secondary">'+(rematch?'Keep riding':'Leave race')+'</button></div>',close);
   const box=$('race-results');
   race.standings().forEach((r,i)=>{
@@ -391,8 +466,8 @@ function friends(){
     '<label class="field">Room code<input id="crew-code" maxlength="12" autocapitalize="characters" spellcheck="false" enterkeyhint="go"></label>'+
     '<div id="crew-status" class="caption"></div><div id="crew-list"></div>'+
     action('crew-join',live?'Switch room':'Join room')+
-    '<div class="actions"><button id="crew-copy" class="secondary">Copy invite link</button>'+
-    (live?'<button id="crew-leave" class="secondary">Leave room</button>':'<button id="crew-new" class="secondary">New code</button>')+'</div>',leave);
+    '<div class="actions"><button id="crew-copy" class="secondary" data-hotkey="C">Copy invite link</button>'+
+    (live?'<button id="crew-leave" class="secondary" data-hotkey="L">Leave room</button>':'<button id="crew-new" class="secondary" data-hotkey="N">New code</button>')+'</div>',leave);
   const name=$('crew-name'), code=$('crew-code'), status=$('crew-status');
   name.value=prefs.name||'';
   code.value=crew.code||prefs.room||roomCode();
@@ -450,7 +525,7 @@ $('push').onclick=()=>{if(state==='riding')run.speed=6;};
 
 
 function help(){
-  const controls=[['Carve','← →','A D'],['Push or tuck','↑','W'],['Brake','↓','S'],['Charge, release to jump','Space'],['Trick + arrows','Z'],['Grab + arrows','X'],['Board lift or skip ride','E'],['Camera or map','C','M'],['Recover or pause','R','Esc']];
+  const controls=[['Carve','← →','A D'],['Push or tuck','↑','W'],['Brake','↓','S'],['Charge, release to jump','Space'],['Trick + arrows','Z'],['Grab + arrows','X'],['Board lift or skip ride','E'],['Camera or map','C','M'],['Back to the piste or pause','R','Esc'],['Ride with friends or race them','F','J'],['This guide','H']];
   const guide=controls.map(([name,...buttons])=>'<div class="control">'+name+'<span>'+buttons.map(s=>'<kbd>'+s+'</kbd>').join('')+'</span></div>').join('');
   const table=Object.values(moves).map(([arrow,trick,deck,skis])=>
     '<tr><td>'+arrow+'</td><td>'+trick+'</td><td>'+(board?deck:skis)+'</td></tr>').join('');
@@ -462,9 +537,14 @@ function help(){
     <p>Hold Space to build height. Pick a move while charging or in the air. Release Space to launch. Charge fully for diagonal tricks.</p>
     <table><thead><tr><th>Arrows</th><th>Z · Trick</th><th>X · Grab</th></tr></thead><tbody>${table}</tbody></table>
     <p>Combine moves by pressing Z + ←, then X + ↑ for a left 360 with a nose grab. Land upright to score.</p>
-    <p><b>Touch</b> · Hold Jump and drag Trick or Grab in any direction. Release Jump to take off.</p></div>
-    </div>`+action('okay','Got it'),leave,true);
+    <p><b>Touch</b> · Hold Jump and drag Trick or Grab in any direction. Release Jump to take off.</p>
+    <h3>With friends</h3>
+    <p>Press F, or With friends on the main menu, and send the invite link. Everyone with the same room code rides the same mountain. Press J to race: pick a lift below you as the finish, and everyone gets 15 seconds to join.</p>
+    <h3>On the mountain</h3>
+    <p>Restaurants and après-ski bars are the real ones, where they really are. In menus, the letter on a button is its shortcut, and the arrow keys move between buttons.</p></div>
+    </div>`+action('okay','Got it')+'<div class="actions"><button id="tips-again" class="secondary">Show the tips again</button></div>',leave,true);
   $('okay').onclick=leave;
+  $('tips-again').onclick=()=>{prefs.tips=[];save();$('tips-again').textContent='Tips will show on your next ride';};
 }
 
 $('help').onclick=help;
@@ -534,11 +614,11 @@ function pauseMenu(){
   if(!active()&&!paused())return;
   clearKeys(); state='paused'; audio.update({active:false});
   modal('Paused','<p>'+(run.free?course.name+' · Free ride':course.resort+' · '+course.name)+' · '+(board?'Snowboarder':'Skier')+'</p>'+
-    action('resume','Resume')+'<div class="actions">'+(run.free?'<button id="crew-open" class="secondary">'+(crew.status==='offline'?'Ride with friends':'Friends ('+crew.size+')')+'</button>'+
-      (race&&!race.joined&&race.open(clock())?'<button id="race-join" class="secondary">Join race</button>':
-       race&&!race.dismissed&&(race.joined||race.withdrawn)?'<button id="race-view" class="secondary">'+(race.finished===null&&!race.withdrawn?'Race standings':'Race results')+'</button>':
-       '<button id="race-call" class="secondary">Race friends</button>'):'')+'<button id="restart" class="secondary">Restart</button><button id="run-map" class="secondary">Open map</button><button id="controls" class="secondary">How to play</button><button id="quit" class="secondary">Main menu</button></div>'+
-    (best?'<button id="toggle-ghost" class="record">Personal best ghost <b>'+(prefs.hideGhost?'Off':'On')+'</b></button>':''),resume);
+    action('resume','Resume','Esc')+'<div class="actions">'+(run.free?'<button id="crew-open" class="secondary" data-hotkey="F">'+(crew.status==='offline'?'Ride with friends':'Friends ('+crew.size+')')+'</button>'+
+      (race&&!race.joined&&race.open(clock())?'<button id="race-join" class="secondary" data-hotkey="J">Join race</button>':
+       race&&!race.dismissed&&(race.joined||race.withdrawn)?'<button id="race-view" class="secondary" data-hotkey="J">'+(race.finished===null&&!race.withdrawn?'Race standings':'Race results')+'</button>':
+       '<button id="race-call" class="secondary" data-hotkey="J">Race friends</button>'):'')+'<button id="restart" class="secondary" data-hotkey="R">Restart</button><button id="run-map" class="secondary" data-hotkey="M">Open map</button><button id="controls" class="secondary" data-hotkey="H">How to play</button><button id="quit" class="secondary" data-hotkey="Q">Main menu</button></div>'+
+    (best?'<button id="toggle-ghost" class="record" data-hotkey="G">Personal best ghost <b>'+(prefs.hideGhost?'Off':'On')+'</b></button>':''),resume);
   if(best) $('toggle-ghost').onclick=()=>{
     prefs.hideGhost=!prefs.hideGhost;
     $('toggle-ghost').lastChild.textContent=prefs.hideGhost?'Off':'On';
@@ -574,8 +654,11 @@ function finish() {
     action('again','Ride again')+'<div class="actions"><button class="secondary" id="quit">Main menu</button><button class="secondary" id="other">Change trail</button></div>',home);
   $('again').onclick=()=>start(course); $('quit').onclick=home; $('other').onclick=()=>{home();selectTrail();};
 }
+// Phones buzz on impacts. Android only; other browsers have no vibrate().
+const buzz={land:18,trick:[20,40,30],crash:[70,40,90]};
 function signal(name,text='',sub=''){
   audio.play(name);
+  if(buzz[name]&&touchUI()&&!run?.ride)navigator.vibrate?.(buzz[name]);
   if(name==='finish') return finish();
   if(!text)return;
   $('messages').classList.toggle('notice',name!=='count'&&name!=='start');
@@ -627,14 +710,32 @@ function press(key){
   run.arm(readControls(keys,pads));
 }
 
+// Menus: a letter clicks the button that shows it (data-hotkey), and the
+// arrows move between buttons. Typing in a field is left alone.
+function menuKey(e){
+  if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)||$('atlas')||e.repeat)return false;
+  const shown=[...panel.querySelectorAll('button,input,a[href]')].filter(b=>!b.disabled&&b.offsetParent!==null);
+  const hot=shown.find(b=>b.dataset.hotkey && b.dataset.hotkey!=='Esc' && b.dataset.hotkey.toUpperCase()===e.key.toUpperCase());
+  if(hot){hot.click();return true;}
+  const step={ArrowDown:1,ArrowRight:1,ArrowUp:-1,ArrowLeft:-1}[e.key];
+  if(!step)return false;
+  const i=shown.indexOf(document.activeElement);
+  shown[i<0?0:(i+step+shown.length)%shown.length]?.focus();
+  return true;
+}
 window.addEventListener('keydown',e=>{
   if(panel.open && e.code==='KeyM' && $('atlas') && !e.repeat && e.target.tagName!=='SELECT'){back();return;}
-  if(e.metaKey||e.ctrlKey||e.altKey||panel.open)return;
+  if(e.metaKey||e.ctrlKey||e.altKey)return;
+  if(panel.open){ if(menuKey(e))e.preventDefault(); return; }
   audio.unlock();
   if(state==='home'){
-    if(e.code==='Enter'&&document.activeElement===document.body) startFree();
+    const focused=document.activeElement!==document.body;
+    if(e.code==='Enter'&&!focused) startFree();
     else if(e.code==='ArrowLeft'||e.code==='ArrowRight') choose(index,e.code==='ArrowRight');
     else if(e.code==='KeyM')mountainMap();
+    else if(e.code==='KeyH')help();
+    else if(e.code==='KeyF')friends();
+    else if(e.code==='KeyA')$('arcade').click();
     return;
   }
   if(!active())return;
@@ -648,7 +749,13 @@ window.addEventListener('keydown',e=>{
     pauseMenu();
   }
   if(e.code==='KeyC')changeCamera();
-  if(e.code==='KeyJ'&&run.free)joinRace();
+  if(e.code==='KeyF'&&run.free){pauseMenu();friends();}
+  if(e.code==='KeyH'){pauseMenu();help();}
+  // J joins an open call, otherwise opens Race friends.
+  if(e.code==='KeyJ'&&run.free){
+    if(race&&!race.joined&&race.open(clock()))joinRace();
+    else if(!race?.joined||race.finished!==null){pauseMenu();raceMenu();}
+  }
   if(e.code==='KeyM')map();
   if(e.code==='KeyR'&&state==='riding'){run.recover();view.reset();}
 });

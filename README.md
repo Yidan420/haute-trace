@@ -55,7 +55,13 @@ Browsers find each other through public Nostr relays ([Trystero](https://github.
 
 The real mountain restaurants and après-ski bars from OpenStreetMap stand where they are on the slopes, each with its name on a sign. Restaurants have sunny terraces with parasols, deckchairs and skis in the rack. Bars like La Folie Douce have a DJ, string lights and a dancing crowd, and you hear the music before you see them. Names appear over the nearest few as you ride. See [VENUES.md](VENUES.md) for the data.
 
+The lifts are the real models. Tommeuses is an eight-seat chair, Lanches a four-seat bubble chair and the Grande Motte a 116-person tram that shuttles up and down. Station signs carry the French codes (TSD, TSF, TC, TPH), and riding a lift shows what it is and how long until the top. Other skiers and snowboarders carve down the pistes around you, and people sit on the chairs going up. Phones keep the shorter view distance, and desktops see about a third further. See [MAPS.md](MAPS.md#lift-details) for the lift data.
+
 Your skis or board leave tracks in the snow, deeper in powder. Powder off the piste throws up a cloud on every turn and landing, and the snow crystals sparkle as you move.
+
+## Getting started
+
+The bar at the bottom of the screen shows the few keys that matter right now, and short tips appear on your first rides: pushing off, carving, braking, lifts, powder, jumps, the map and friends. **How to play** has a button to show them again. In menus, the letter on each button is its shortcut and the arrow keys move between buttons. H opens the guide and F the friends panel from anywhere.
 
 ## Tricks and grabs
 

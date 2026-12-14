@@ -52,12 +52,13 @@
             <button id="skis" aria-pressed="true"><svg><use href="#ski"/></svg>Skier</button>
             <button id="board" aria-pressed="false"><svg><use href="#snowboard"/></svg>Snowboarder</button>
           </div>
-          <button id="start" class="slant action"><svg><use href="#play"/></svg>Free ride</button>
+          <button id="start" class="slant action" data-hotkey="Enter"><svg><use href="#play"/></svg>Free ride</button>
           <div class="links">
-            <button id="help"><svg><use href="#gamepad"/></svg>How to play</button>
-            <button id="friends"><svg><use href="#crew"/></svg>With friends</button>
-            <button id="arcade"><svg><use href="#trophy"/></svg>Arcade</button>
+            <button id="help" data-hotkey="H"><svg><use href="#gamepad"/></svg>How to play</button>
+            <button id="friends" data-hotkey="F"><svg><use href="#crew"/></svg>With friends</button>
+            <button id="arcade" data-hotkey="A"><svg><use href="#trophy"/></svg>Arcade</button>
           </div>
+          <p class="keys-line">Keyboard: <kbd>←</kbd><kbd>→</kbd> skier or board · <kbd>M</kbd> map · <kbd>Enter</kbd> ride</p>
         </div>
       </div>
     </section>
@@ -70,6 +71,7 @@
           <div><small>Altitude</small><b id="elevation"></b></div>
         </div>
         <button id="race-chip" hidden><span id="race-text"></span></button>
+        <button id="coach" hidden aria-live="polite"><b>Tip</b><span id="coach-text"></span></button>
         <button id="crew-chip" hidden><svg><use href="#crew"/></svg><span id="crew-text"></span></button>
         <button id="mini" aria-label="Mountain map" title="Mountain map (M)">
           <canvas width="320" height="320" id="radar"></canvas>

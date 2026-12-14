@@ -194,6 +194,12 @@ export class MountainAudio {
       voice(1650, 4800, 0.31, 0.42, 0, true);
     }
     if (name === 'miss') voice(330, 165, 0.12, 0.26);
+    // The grip rolling over a tower's sheaves: a quick double clunk.
+    if (name === 'tower') {
+      voice(190, 85, 0.17, 0.08);
+      voice(170, 80, 0.15, 0.08, 0.12);
+      voice(900, 400, 0.05, 0.06, 0, true);
+    }
     if ((name === 'land' && !this.ride) || name === 'crash' || name === 'trick') {
       const crash = name === 'crash';
       const impact = crash ? 1.45 : 0.62 + 0.16*Math.min(3, this.peak || 0);
