@@ -2,7 +2,9 @@ import * as T from './vendor/three.module.js';
 import { landscapeModels } from './scenery.js';
 import { randomSeed } from './course.js';
 
-const tile=144, horizon=2200, local=740;
+// Phones and tablets keep the shorter view; desktops see about a third further.
+export const phone=!!globalThis.matchMedia?.('(pointer:coarse)').matches;
+const tile=144, horizon=phone?2200:3000, local=740;
 
 // A sparse set of tall trees, exposed ridges and villages remains visible in
 // the valley. The denser understory is only generated close to the rider.
@@ -74,8 +76,10 @@ function collides(p,x,z) {
 export function createLandscape(world,scene,models) {
   const material=new T.MeshLambertMaterial({vertexColors:true});
   const batches={}, matrix=new T.Matrix4();
-  const budgets={pine:[140,860,3500],fir:[182,1120,4400],rock:[110,390,310],
-    crag:[96,420,2100],chalet:[110,640,2400],residence:[60,420,1800]};
+  const budgets=phone?{pine:[140,860,3500],fir:[182,1120,4400],rock:[110,390,310],
+    crag:[96,420,2100],chalet:[110,640,2400],residence:[60,420,1800]}:
+    {pine:[140,860,6000],fir:[182,1120,7600],rock:[110,390,310],
+    crag:[96,420,3400],chalet:[110,640,3400],residence:[60,420,2600]};
   for(const [kind,levels] of Object.entries(landscapeModels(models))) {
     batches[kind]=levels.map((geometry,lod)=>{
       const mesh=new T.InstancedMesh(geometry,material,budgets[kind][lod]);
@@ -101,10 +105,10 @@ export function createLandscape(world,scene,models) {
     for(const house of world.houses){
       const {x:a,z:b,c,s,w,d,height}=house;
       const distance=(x-a)**2+(z-b)**2;
-      if(distance>3600**2)continue;
+      if(distance>(phone?3600:5200)**2)continue;
       const block=w>11||d>9||height>12;
       const levels=block?batches.residence:batches.chalet;
-      let lod=distance<120**2?0:distance<550**2?1:2;
+      let lod=distance<120**2?0:distance<(phone?550:650)**2?1:2;
       while(lod<3 && levels[lod].count===levels[lod].instanceMatrix.count)lod++;
       if(lod===3)continue;
       const mesh=levels[lod];

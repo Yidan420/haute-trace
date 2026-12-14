@@ -3,6 +3,23 @@ import { createRider } from './rider.js';
 
 const chair = type => type === 'chair_lift' || type === 'chairlift';
 const aerial = type => chair(type) || type === 'gondola' || type === 'cable_car';
+
+// What the lift really is, from its OpenStreetMap tags. Untagged chairs are
+// taken as detachable quads and untagged gondolas as eight-seat cabins.
+export function liftKind(lift) {
+  const {type}=lift;
+  if (chair(type)) {
+    const seats=lift.seats>=1 && lift.seats<=8 ? lift.seats : 4;
+    const detachable=lift.detachable ?? seats>=4;
+    return {seats,bubble:!!lift.bubble,detachable,code:(detachable?'TSD':'TSF')+' '+seats};
+  }
+  if (type==='gondola') return {seats:lift.seats||8,code:'TC '+(lift.seats||8)};
+  // Cabin size grows with capacity: 15 people is a small box, 116 a big tram.
+  if (type==='cable_car') return {seats:lift.seats||60,code:'TPH',cabin:min(2.6,max(1.15,Math.sqrt((lift.seats||60)/10)*.8))};
+  if (type==='funicular') return {code:'FUNI'};
+  if (type==='magic_carpet') return {code:'TAPIS'};
+  return {code:'TK'};
+}
 const lane = 5.6;
 const {sin, cos, PI, min, max} = Math;
 
@@ -43,6 +60,7 @@ export function prepareLifts(world) {
       return world.ground(p.x,p.z);
     };
     const stops = lift.underground?[0,1]:towerStops(length), n = stops.length-1, sky = aerial(lift.type);
+    lift.towers = stops.slice(1,-1);
     const supports = stops.map(t => height(length*t)+(lift.underground?1.65:min(12,2.7+.23*length*min(t,1-t))));
     const cable = (i,f) => supports[i]*(1-f)+supports[i+1]*f - 4.8*f*(1-f);
     // Raise complete spans over convex ridges instead of following every bump.
@@ -118,31 +136,54 @@ function terminal(box) {
   for(const s of [-1,1]) box(orange,0,1.29,s*2.35,2.69,.2,.13);
 }
 
-function seat(box) {
-  box(navy,0,-.08,0,3.55,.18,.82);
-  box(navy,0,.24,.32,3.55,.56,.18,.15);
-  box(orange,0,.43,.48,3.56,.075,.035);
-  for(const x of [-1.56,-1.34,1.34,1.56]) box(white,x,.17,.43,.125,.23,.04,.15);
-  for(let i=-1.5;i<2;i++) {
-    box(glass,i*.84,.03,-.05,.81,.11,.68);
-    box(glass,i*.84,.295,.195,.81,.44,.13,.15);
-  }
-  for(const s of [-1,1]) {
-    box(steel,s*1.72,.76,.14,.08,1.62,.08);
-    box(steel,s*1.72,.37,-.16,.08,.08,.68);
-    box(steel,s*.85,-.21,-.54,.06,1.2,.06);
-    box(navy,s*.85,-.79,-.54,1.15,.095,.15);
-  }
-  box(steel,0,1.58,.14,3.51,.1,.11);
-  box(orange,0,1.48,.14,3.66,.25,.58);
-  box(steel,0,2.23,.08,.13,1.4,.14,-.095);
-  box(navy,0,2.9,0,.35,.21,.56);
-  box(orange,0,.38,-.54,3.56,.075,.08);
+// Seat places sit .84 m apart, so a six-pack is half again as wide as a quad.
+const seatWidth = seats => seats*.84+.19;
+const seatOffsets = seats => Array.from({length:seats},(_,i)=>(i-(seats-1)/2)*.84);
+
+function seat(seats) {
+  const w=seatWidth(seats), half=w/2;
+  return box => {
+    box(navy,0,-.08,0,w,.18,.82);
+    box(navy,0,.24,.32,w,.56,.18,.15);
+    box(orange,0,.43,.48,w+.01,.075,.035);
+    for(const x of [-half+.215,-half+.435,half-.435,half-.215]) box(white,x,.17,.43,.125,.23,.04,.15);
+    for(const x of seatOffsets(seats)) {
+      box(glass,x,.03,-.05,.81,.11,.68);
+      box(glass,x,.295,.195,.81,.44,.13,.15);
+    }
+    for(const s of [-1,1]) {
+      box(steel,s*(half-.055),.76,.14,.08,1.62,.08);
+      box(steel,s*(half-.055),.37,-.16,.08,.08,.68);
+      box(steel,s*w*.24,-.21,-.54,.06,1.2,.06);
+      box(navy,s*w*.24,-.79,-.54,w*.32,.095,.15);
+    }
+    box(steel,0,1.58,.14,w-.04,.1,.11);
+    box(orange,0,1.48,.14,w+.11,.25,.58);
+    box(steel,0,2.23,.08,.13,1.4,.14,-.095);
+    box(navy,0,2.9,0,.35,.21,.56);
+    box(orange,0,.38,-.54,w+.01,.075,.08);
+  };
 }
 
-function passenger(board) {
+// A tinted bubble hinged on the top bar: pulled down over the riders on the
+// way up, raised over the back of the empty chairs coming down.
+function bubble(seats, closed) {
+  const w=seatWidth(seats)+.12, r=1.12, cy=.48, cz=.12, steps=12;
+  const [a0,a1]=closed?[-.35,2.2]:[-2.45,.1];
+  const pos=[];
+  for(let i=0;i<steps;i++){
+    const ring=[a0+(a1-a0)*i/steps,a0+(a1-a0)*(i+1)/steps].map(a=>[cy+r*cos(a),cz-r*sin(a)]);
+    const [[y0,z0],[y1,z1]]=ring;
+    pos.push(-w/2,y0,z0, w/2,y0,z0, w/2,y1,z1, -w/2,y0,z0, w/2,y1,z1, -w/2,y1,z1);
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function passenger(board,jacket=board?0x008698:orange) {
   return model(box=>{
-    const jacket=board?0x008698:orange;
     box(jacket,0,.48,-.09,.55,.68,.44,-.16,0,true);
     box(navy,0,.81,-.15,.32,.35,.32,0,0,true);
     box(white,0,.92,-.15,.37,.31,.39,0,0,true);
@@ -171,7 +212,7 @@ function signage(lift) {
   ctx.fillRect(0,0,216,128);
   ctx.fillStyle='white'; ctx.textAlign='center';
   ctx.font='44px Anton, sans-serif';
-  ctx.fillText(chair(lift.type)?'SIÈGE':aerial(lift.type)?'CABINE':'LIFT',108,82,186);
+  ctx.fillText(liftKind(lift).code,108,82,186);
   ctx.font='86px Anton, sans-serif';
   const name=lift.name || (lift.type==='magic_carpet'?'Tapis':'Téléski');
   ctx.fillText(name.toUpperCase(),620,99,745);
@@ -190,8 +231,8 @@ export function buildLifts(world, scene, models) {
   const wire=new T.LineBasicMaterial({color:navy});
   const batches=[], dummy=new T.Object3D();
   const capacity=world.lifts.reduce((count,lift)=>count+2*Math.ceil(lift.length/65),0);
-  function batch(geometry,count=capacity) {
-    const mesh=new T.InstancedMesh(geometry,material,count);
+  function batch(geometry,count=capacity,paint=material) {
+    const mesh=new T.InstancedMesh(geometry,paint,count);
     mesh.frustumCulled=false;
     mesh.castShadow=true;
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -207,8 +248,30 @@ export function buildLifts(world, scene, models) {
     mesh.setMatrixAt(mesh.count++,dummy.matrix);
   }
   const towers=batch(models.pylon), stations=batch(model(terminal),world.lifts.length*2);
-  const gondolas=batch(models.gondola), seats=batch(model(seat));
+  const gondolas=batch(models.gondola);
+  gondolas.name='cabins';
+  // One chair batch per real seat count, plus the bubbles, made only when a lift needs them.
+  const tint=new T.MeshLambertMaterial({color:0x2f6f9a,transparent:true,opacity:.42,side:T.DoubleSide,depthWrite:false});
+  const chairs=new Map();
+  const chairsFor=seats=>{
+    if(!chairs.has(seats)){
+      const set={seats,frame:batch(model(seat(seats))),
+        closed:batch(bubble(seats,true),capacity,tint),open:batch(bubble(seats,false),capacity,tint)};
+      set.frame.name='chairs-'+seats;set.closed.name='bubbles-down';set.open.name='bubbles-up';
+      chairs.set(seats,set);
+    }
+    return chairs.get(seats);
+  };
   const passengers=[batch(passenger(false),1),batch(passenger(true),1)];
+  // Other skiers on the chairs: a few jacket colours, about two thirds of seats taken.
+  const crowd=[0x1f6fff,0xf2b705,0x00a86b,0x7d3cff,0xe83e8c,0x14213d]
+    .map((jacket,i)=>batch(passenger(i%3===2,jacket),capacity*2));
+  const seated=(lift,seats,i,p,side,reverse)=>{
+    seatOffsets(seats).forEach((offset,k)=>{
+      const h=(Math.imul(lift.points.length*977+i*131+k*29+(reverse?7:0),2654435761)>>>0)%100;
+      if(h<(reverse?18:62))place(crowd[h%crowd.length],p,side+(reverse?-offset:offset),0,reverse);
+    });
+  };
   const train=batch(model(box=>{
     box(orange,0,-.3,0,2.95,2.25,8);
     box(glass,0,.36,0,3.04,1.3,8.05);
@@ -223,7 +286,8 @@ export function buildLifts(world, scene, models) {
   const standing=[];
   const routes=world.lifts.map(lift=>{
     const {type,length}=lift, rail=type==='funicular', carpet=type==='magic_carpet';
-    const sky=aerial(type), scale=sky||rail?1:.52;
+    const sky=aerial(type);
+    let scale=sky||rail?1:.52;
     const ends=[lift.at(0),lift.at(1)];
     const poles=[], stops=towerStops(length);
     if(!rail && !carpet) for(const t of stops.slice(1,-1)) {
@@ -250,9 +314,14 @@ export function buildLifts(world, scene, models) {
     }
     const cable=new T.Float32BufferAttribute(coords,3);
     const bounds=new T.Box3().setFromBufferAttribute(cable);
-    const vehicle=chair(type)?seats:sky?gondolas:rail?train:tow;
-    const count=rail||type==='cable_car'?1:Math.ceil(length/(sky?85:65));
-    return {lift,cable,bounds,ends,poles,vehicle,scale,count,sky,rail,carpet};
+    const kind=liftKind(lift), set=chair(type)?chairsFor(kind.seats):null;
+    const vehicle=set?set.frame:sky?gondolas:rail?train:tow;
+    // Detachable lifts space their chairs further apart than fixed-grip ones.
+    const count=rail||type==='cable_car'?1:Math.ceil(length/(sky?(set&&!kind.detachable?60:85):65));
+    // A tram's station is bigger; a fixed-grip chair's is a small bullwheel shed.
+    if(type==='cable_car') scale=1.45;
+    else if(set&&!kind.detachable) scale=.72;
+    return {lift,cable,bounds,ends,poles,vehicle,scale,count,sky,rail,carpet,set,kind,tram:type==='cable_car'};
   });
   // Nearby cables share one draw, including in busy villages with many short tows.
   const total=routes.reduce((sum,r)=>sum+r.cable.count,0);
@@ -268,13 +337,13 @@ export function buildLifts(world, scene, models) {
     for(const mesh of batches) mesh.count=0;
     for(const rider of standing) if(rider) rider.group.visible=false;
     let vertices=0;
-    for(const {lift,cable,bounds,ends,poles,vehicle,scale,count,sky,rail,carpet} of routes){
+    for(const {lift,cable,bounds,ends,poles,vehicle,scale,count,sky,rail,carpet,set,kind,tram} of routes){
       const on=ride?.lift===lift;
-      const visible=on || (x>bounds.min.x-960 && x<bounds.max.x+960 &&
-        z>bounds.min.z-960 && z<bounds.max.z+960);
+      const visible=on || (x>bounds.min.x-1600 && x<bounds.max.x+1600 &&
+        z>bounds.min.z-1600 && z<bounds.max.z+1600);
       for(const p of ends) {
         if(p.sign) p.sign.visible=false;
-        if(!visible || !near(p,920)) continue;
+        if(!visible || !near(p,1600)) continue;
         place(stations,p,scale*lane/2,world.ground(p.x,p.z)-p.y,false,scale,scale,scale);
         if(near(p,130*scale)) {
           if(!p.sign) {
@@ -289,19 +358,30 @@ export function buildLifts(world, scene, models) {
       if(!visible || lift.underground) continue;
       lines.array.set(cable.array,vertices*3);
       vertices+=cable.count;
-      for(const p of poles) if(near(p,920)) place(towers,p,lane/2,0,false,lane/6,p.h,1);
+      for(const p of poles) if(near(p,1600)) place(towers,p,lane/2,0,false,lane/6,p.h,1);
       const phase=on?ride.t:time*(sky?5.8:3.2)/lift.length;
+      // Trams shuttle: one cabin up while the other comes down, then back.
+      const shuttle=u=>{u%=2;return u<1?u:2-u;};
+      const cabin=tram?kind.cabin:1, hang=2.9;
       for(let i=0;i<count && !carpet;i++) {
-        const t=on && !i ? ride.t : (phase+i/count)%1;
+        const t=on && !i ? ride.t : tram ? shuttle(phase) : (phase+i/count)%1;
         const p=lift.at(t);
-        if(near(p,680) || (on && !i)){
+        if(near(p,900) || (on && !i)){
           if(rail) place(train,p,0,0,false,1,1,1,grade(lift,t));
-          else place(vehicle,p,0,vehicle===gondolas?2.9:0);
-          if(on && !i && vehicle===seats) place(passengers[kit],p,-.42);
+          else place(vehicle,p,0,vehicle===gondolas?hang:0,false,cabin,1+(cabin-1)*.45,cabin);
+          if(set){
+            if(kind.bubble) place(set.closed,p,0);
+            if(on && !i) place(passengers[kit],p,seatOffsets(kind.seats)[Math.floor((kind.seats-1)/2)]);
+            else if(near(p,420)) seated(lift,kind.seats,i,p,0,false);
+          }
         }
         if(!rail){
           const q=lift.at(1-t);
-          if(near(q,680)) place(vehicle,q,lane,vehicle===gondolas?2.9:0,true);
+          if(near(q,900)){
+            place(vehicle,q,lane,vehicle===gondolas?hang:0,true,cabin,1+(cabin-1)*.45,cabin);
+            if(set && kind.bubble) place(set.open,q,lane,0,true);
+          }
+          if(set && near(q,420)) seated(lift,kind.seats,i,q,lane,true);
         }
       }
       if(on && !sky && !rail){

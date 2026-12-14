@@ -4,6 +4,7 @@ import { createTunnel } from './tunnel.js';
 import * as T from './vendor/three.module.js';
 import { createRider } from './rider.js';
 import { buildTerrain } from './terrain.js';
+import { phone } from './landscape.js';
 import { buildMountain } from './mountain.js';
 import { rampHeight } from './course.js';
 
@@ -204,8 +205,8 @@ export class View {
   load(c,board) {
     this.dispose();
     const scene=this.scene=new T.Scene();
-    scene.fog=new T.FogExp2(c.forest?0xe0c3cd:0xbad7f6,c.free?.000185:.0068);
-    this.camera.far=c.free?12500:360;
+    scene.fog=new T.FogExp2(c.forest?0xe0c3cd:0xbad7f6,c.free?(phone?.000185:.000138):.0068);
+    this.camera.far=c.free?(phone?12500:14000):360;
     this.pass=speedPass(this.renderer);
     this.lightOffset=c.forest?new T.Vector3(72,38,-36):new T.Vector3(-64,57,32);
     this.noise=c.free?atmosphere(scene,this.lightOffset,c.forest):null;
@@ -268,6 +269,11 @@ export class View {
     for(const child of this.rider.group.children){
       child.visible=!helmet||(!run.spin&&!run.flip&&this.rider.equipment.includes(child));
     }
+    // A hard landing pushes the camera down for a moment, more after a longer flight.
+    if(this.flight>.35&&!air&&!ride)this.kick=min(.9,this.flight*.4);
+    this.flight=air?(this.flight||0)+dt:0;
+    this.kick=max(0,(this.kick||0)-dt*2.6);
+    const thud=this.reduced?0:this.kick*this.kick;
     const fast=ride?0:paceAt(speed);
     this.pace=init?fast:ease(this.pace,fast,4,dt);
     const strength=this.reduced?0:this.pace;
@@ -282,8 +288,8 @@ export class View {
       const px=x-u*back,pz=z+v*back;
       this.camPitch=init?refPitch:ease(this.camPitch,refPitch,helmet?9:7,dt);
       this.camJump=init?0:ease(this.camJump,air*(helmet?1:.64),helmet?20:10,dt);
-      this.lean=ease(this.lean,turn*(this.reduced?0:helmet?.13:.043+.046*strength),6,dt);
-      const dip=run.charge*.16+run.tuck*.09;
+      this.lean=ease(this.lean,turn*(this.reduced?0:helmet?.13:.043+.046*strength),6,dt)+thud*.03*sin(run.time*41);
+      const dip=run.charge*.16+run.tuck*.09+thud*.7;
       const bumps=run.piste?.surface==='mogul'?.052:.009;
       const hum=strength*(air?0:bumps)*(sin(run.time*37)+.5*sin(run.time*62));
       const ground=c.ground(px,run.free?pz:-pz);

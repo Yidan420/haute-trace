@@ -16,11 +16,16 @@ export async function loadResort(id) {
       return response[type]();
     };
     loaded.set(id, Promise.all([read(id+'.json'),read(id+'-elevation.bin','arrayBuffer'),
-      read(id+'-buildings.json'),read('lakes.json'),read(id+'-venues.json').catch(()=>[])])
-      .then(([data,grid,buildings,lakes,venues])=>makeResort(id,{...data,buildings,lakes:lakes[id],venues},new Int16Array(grid)))
+      read(id+'-buildings.json'),read('lakes.json'),read(id+'-venues.json').catch(()=>[]),read(id+'-lift-details.json').catch(()=>({}))])
+      .then(([data,grid,buildings,lakes,venues,details])=>makeResort(id,{...data,lifts:withDetails(data.lifts,details),buildings,lakes:lakes[id],venues},new Int16Array(grid)))
       .catch(error=>{loaded.delete(id);throw error;}));
   }
   return loaded.get(id);
+}
+
+// Seats, bubbles and grips from OpenStreetMap (tools/lift_details.py), keyed by the lift's way.
+export function withDetails(lifts,details){
+  return lifts.map(lift=>Object.assign({},...(lift.sources||[]).map(s=>details[s]||{}),lift));
 }
 
 const {sin,cos,hypot,floor,atan2,abs,exp,min}=Math;
